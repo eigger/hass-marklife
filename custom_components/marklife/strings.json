@@ -62,14 +62,16 @@
           "keep_connection": "Keep BLE connection open",
           "tick_ms": "Packet interval (0 = use device default)",
           "starvation_ms": "Credit starvation timeout",
-          "packet_size_cap": "Maximum packet size"
+          "packet_size_cap": "Maximum packet size",
+          "allow_ai_printing": "Allow AI printing"
         },
         "data_description": {
           "scan_interval": "How often to read battery and status. Each poll opens a BLE connection, and an ESP32 Bluetooth proxy has only three connection slots.",
           "keep_connection": "Holds the BLE connection open between jobs, trading a proxy connection slot for a faster first print. Leave off unless you print often.",
           "tick_ms": "Minimum gap between packets. Leave at 0 to use the value from the device profile — 30 ms for most models, 1 ms for M60/X2. Only raise this if prints come out banded.",
           "starvation_ms": "How long to wait for a flow-control credit before forcing one through. Raise this first if labels print partially or stop midway; over a Bluetooth proxy the credit notification takes an extra network hop.",
-          "packet_size_cap": "Upper bound on packet size, whatever the printer's MTU says. Lower it if raising the starvation timeout did not help."
+          "packet_size_cap": "Upper bound on packet size, whatever the printer's MTU says. Lower it if raising the starvation timeout did not help.",
+          "allow_ai_printing": "Let AI agents (Assist, the MCP Server) print real labels on this printer. Off by default: agents can still list printers and render previews, but printing consumes labels and cannot be undone."
         }
       }
     }

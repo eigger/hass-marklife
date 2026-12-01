@@ -30,11 +30,13 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_ALLOW_AI_PRINTING,
     CONF_KEEP_CONNECTION,
     CONF_MODEL,
     CONF_PACKET_SIZE_CAP,
     CONF_STARVATION_MS,
     CONF_TICK_MS,
+    DEFAULT_ALLOW_AI_PRINTING,
     DEFAULT_KEEP_CONNECTION,
     DEFAULT_PACKET_SIZE_CAP,
     DEFAULT_SCAN_INTERVAL,
@@ -120,8 +122,13 @@ TUNING_SCHEMA = {
     ),
 }
 
+# Only in the Configure dialog: a new printer never lets an AI agent print.
+AI_OPTIONS_SCHEMA = {
+    vol.Required(CONF_ALLOW_AI_PRINTING, default=DEFAULT_ALLOW_AI_PRINTING): bool,
+}
+
 #: The Configure dialog exposes everything.
-OPTIONS_SCHEMA = {**SETUP_SCHEMA, **TUNING_SCHEMA}
+OPTIONS_SCHEMA = {**SETUP_SCHEMA, **TUNING_SCHEMA, **AI_OPTIONS_SCHEMA}
 
 
 @dataclasses.dataclass
@@ -337,7 +344,14 @@ class MarklifeOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        suggested_values = {**self.config_entry.data, **self.config_entry.options}
+        # The AI opt-in is suggested from the options only, as it is only read
+        # from there: a stray key in entry.data must not pre-tick it.
+        data = {
+            key: value
+            for key, value in self.config_entry.data.items()
+            if key != CONF_ALLOW_AI_PRINTING
+        }
+        suggested_values = {**data, **self.config_entry.options}
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
