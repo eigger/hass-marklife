@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
+import importlib
 import logging
 from datetime import timedelta
 
 import voluptuous as vol
-from bleak.exc import BleakError
 from bleak_retry_connector import close_stale_connections_by_address
 from blesession.hass import ble_device_or_raise, radio_facts
 from homeassistant.components.image import Image
@@ -27,12 +25,11 @@ from homeassistant.core import (
     ServiceResponse,
     SupportsResponse,
 )
-from homeassistant.exceptions import (
-    HomeAssistantError,
-    ServiceValidationError,
-)
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
@@ -52,8 +49,9 @@ from .const import (
     ImageAndBLEData,
     redact_addresses,
 )
-from .marklife_ble import BLEData, MarklifeDevice, MarklifeError
+from .marklife_ble import BLEData, MarklifeDevice
 from .render import render_image
+from .services import publish_image, send_print
 
 # Keep unrecognized fields available to existing callers while validating the
 # payload container and fields consumed directly by the printer action.
@@ -71,6 +69,8 @@ PRINT_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.IMAGE, Platform.BINARY_SENSOR]
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,6 +78,30 @@ _LOGGER = logging.getLogger(__name__)
 
 def _option(entry: ConfigEntry, key: str, default):
     return entry.options.get(key, entry.data.get(key, default))
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Offer the AI agent tools once per Home Assistant instance."""
+    await _async_setup_llm_api(hass)
+    return True
+
+
+async def _async_setup_llm_api(hass: HomeAssistant) -> None:
+    """Register the LLM API when this Home Assistant can.
+
+    `homeassistant.helpers.llm` imports the conversation integration, whose
+    requirements (hassil) older releases do not always have installed. Printing
+    must not depend on that, so the module is imported lazily here and skipped
+    when the import fails.
+    """
+    try:
+        llm_api = await hass.async_add_import_executor_job(
+            importlib.import_module, f"{__name__}.llm_api"
+        )
+    except ImportError as err:
+        _LOGGER.info("AI agent tools are unavailable on this Home Assistant: %s", err)
+        return
+    llm_api.async_setup_llm_api(hass)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -219,10 +243,6 @@ async def _print_on_entry(
 ) -> dict:
     """Render and print one label on one configured printer."""
     entry_data = hass.data[DOMAIN][entry_id]
-    coordinator: DataUpdateCoordinator[BLEData] = entry_data["coordinator"]
-    image_coordinator: DataUpdateCoordinator[ImageAndBLEData] = entry_data[
-        "image_coordinator"
-    ]
     device: MarklifeDevice = entry_data["device"]
 
     try:
@@ -236,45 +256,19 @@ async def _print_on_entry(
     except Exception as err:
         raise ServiceValidationError(f"Failed to create image: {err}") from err
 
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    png = buffer.getvalue()
-
-    image_coordinator.async_set_updated_data(
-        (Image(content_type="image/png", content=png), coordinator.data)
-    )
-    image_data = f"data:image/png;base64,{base64.b64encode(png).decode('ascii')}"
+    image_data = await publish_image(hass, entry_data, image)
 
     if service.data.get("preview"):
         return {"image": image_data}
 
-    # Serialise the BLE half domain-wide, not just per printer. Two printers
-    # printing at once contend for the same adapter, and an ESP32 proxy only has
-    # three connection slots -- overlapping jobs are how credit starvation and
-    # half-printed labels happen. Rendering above stays parallel.
-    lock: asyncio.Lock = hass.data[PRINT_LOCK]
-    async with lock:
-        try:
-            result = await device.print_image(
-                lambda: ble_device_or_raise(hass, device.address),
-                image,
-                density=int(service.data["density"])
-                if "density" in service.data
-                else None,
-                paper_type=service.data.get("paper_type", "gap"),
-                copies=int(service.data.get("copies", 1)),
-            )
-        except (
-            MarklifeError,
-            BleakError,
-            RuntimeError,
-            ConnectionError,
-            TimeoutError,
-        ) as err:
-            raise HomeAssistantError(
-                f"Failed to print: {redact_addresses(str(err))}"
-            ) from err
-
+    result = await send_print(
+        hass,
+        device,
+        image,
+        density=int(service.data["density"]) if "density" in service.data else None,
+        paper_type=service.data.get("paper_type", "gap"),
+        copies=int(service.data.get("copies", 1)),
+    )
     result["image"] = image_data
     return result
 

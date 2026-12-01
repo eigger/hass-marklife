@@ -36,6 +36,11 @@ CONF_TICK_MS = "tick_ms"
 CONF_STARVATION_MS = "starvation_ms"
 CONF_PACKET_SIZE_CAP = "packet_size_cap"
 
+#: Lets AI agents (Assist, the MCP Server) print real labels on this printer.
+#: Only the options flow offers it, and only ``entry.options`` is ever read.
+CONF_ALLOW_AI_PRINTING = "allow_ai_printing"
+DEFAULT_ALLOW_AI_PRINTING = False
+
 DEFAULT_SCAN_INTERVAL = 600
 
 #: 0 means "use the value from the device profile" (30 ms for most models, 1 ms

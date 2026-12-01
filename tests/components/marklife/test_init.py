@@ -114,3 +114,26 @@ async def test_failed_platform_setup_releases_resources(
     assert entry.entry_id not in hass.data.get(DOMAIN, {})
     assert PRINT_LOCK not in hass.data
     assert transport.disconnects > 0
+
+
+async def test_printing_works_when_the_llm_helper_cannot_be_imported(
+    hass, entry, transport, advertisement, caplog
+):
+    """Older releases need the conversation integration's hassil for the llm helper:
+    without it the AI tools are skipped and everything else still loads."""
+    import importlib
+    from unittest.mock import patch
+
+    real_import = importlib.import_module
+
+    def import_module(name, *args, **kwargs):
+        if name == "custom_components.marklife.llm_api":
+            raise ImportError("No module named 'hassil'")
+        return real_import(name, *args, **kwargs)
+
+    with patch("importlib.import_module", import_module):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.services.has_service(DOMAIN, "print")
+    assert "AI agent tools are unavailable" in caplog.text

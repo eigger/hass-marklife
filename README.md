@@ -77,6 +77,21 @@ data:
   height: 96
 ```
 
+## AI agents / MCP
+
+The integration registers a **Marklife** LLM API, so an AI agent can see your label printers, design a label and preview it. Enable it in either place:
+
+- **Assist:** Settings > Voice assistants > your assistant > *Control Home Assistant* > add **Marklife**.
+- **MCP Server:** add the [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) integration and select **Marklife** as an exposed API (the API-specific endpoint is `/api/mcp/marklife`).
+
+Tools: `list_printers` (printers, printhead width, dpi, paper types, battery, status, last error), `get_payload_guide` (the element reference for 1-bit black and white labels) and `print_label`.
+
+- **Administrators only.** Every tool checks that the caller is an active administrator.
+- **Preview first.** `print_label` renders only and returns the picture by default (`preview=true`). Nothing is printed until the agent repeats the call with `preview=false`.
+- **Printing is opt-in per printer.** Printing consumes labels and cannot be undone, so *Allow AI printing* (Settings > Devices & services > Marklife > Configure) is **off** by default. While it is off an agent can still list printers and preview. Saving the option reloads the printer.
+- **Limits.** At most 3 copies per call, one print per printer every 30 s (one preview every 5 s). A label wider than the printhead is refused before the printer is contacted. Marklife printers do not report which label roll is loaded, so the agent must pass the real `width` and `height` (and `paper_type`).
+- **Untrusted payloads.** What an agent writes is rendered in a resource-limited child process with a reduced element set (everything except `plot`), no local files and only public `https` images.
+
 ## Important limitations
 
 - **Single Connection**: BLE thermal printers accept only one active connection at a time. Close the smartphone vendor app before attempting to connect from Home Assistant.
